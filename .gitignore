@@ -1,12 +1,36 @@
+# Environment files (keep .env.example tracked)
+.env
+.env.local
+.env.*.local
+/backend/.env
+/backend/.env.backup
+/backend/.env.production
+
+# Backend (Laravel)
 /backend/vendor
 /backend/node_modules
 /backend/public/hot
 /backend/public/storage
 /backend/storage/*.key
 /backend/.phpunit.result.cache
-.env
-/backend/.env
-/backend/.env.backup
-/backend/.env.production
 .phpunit.result.cache
+
+# Frontend (Node / Vite)
+node_modules/
+/frontend/dist
+/frontend/dist-ssr
+.eslintcache
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# IDE, OS & local tooling
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 .superpowers/
