@@ -6,10 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreRoadReportRequest;
 use App\Http\Resources\RoadReportResource;
 use App\Models\RoadReport;
+use App\Services\MediaStorageService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Facades\Storage;
 
 class RoadReportController extends Controller
 {
@@ -22,11 +21,7 @@ class RoadReportController extends Controller
 
     public function store(StoreRoadReportRequest $request): JsonResponse
     {
-        // Upload foto
-        $photoPath = $request->file('photo')->store('photos/road-reports', 'public');
-
-        // Kompresi gambar (dilakukan via Intervention Image jika tersedia)
-        $this->compressImage(Storage::disk('public')->path($photoPath));
+        $photoPath = MediaStorageService::storePhoto($request->file('photo'), 'road-reports');
 
         $report = RoadReport::create([
             'device_id'      => $request->header('X-Device-ID'),
@@ -44,32 +39,5 @@ class RoadReportController extends Controller
         return (new RoadReportResource($report))
             ->response()
             ->setStatusCode(201);
-    }
-
-    private function compressImage(string $absolutePath): void
-    {
-        try {
-            if (class_exists(\Intervention\Image\ImageManager::class)) {
-                $manager = \Intervention\Image\ImageManager::gd();
-                $image = $manager->read($absolutePath);
-
-                if ($image->width() > 1200) {
-                    $image->scale(width: 1200);
-                }
-
-                $image->save($absolutePath);
-            } elseif (class_exists(\Intervention\Image\Laravel\Facades\Image::class)) {
-                $image = \Intervention\Image\Laravel\Facades\Image::read($absolutePath);
-
-                if ($image->width() > 1200) {
-                    $image->scale(width: 1200);
-                }
-
-                $image->save($absolutePath);
-            }
-        } catch (\Throwable $e) {
-            // Jangan gagalkan upload jika kompresi gagal
-            \Illuminate\Support\Facades\Log::warning('Image compression failed: ' . $e->getMessage());
-        }
     }
 }

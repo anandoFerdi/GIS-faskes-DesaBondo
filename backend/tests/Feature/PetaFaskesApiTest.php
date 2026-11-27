@@ -360,4 +360,31 @@ class PetaFaskesApiTest extends TestCase
         $deleteResponse = $this->withToken($token)->deleteJson('/api/v1/admin/faskes/' . $facilityId);
         $deleteResponse->assertStatus(204);
     }
+
+    /**
+     * 13. Road Report upload respects configured MEDIA_DISK (e.g. s3 / Supabase Storage)
+     */
+    public function test_road_report_uses_configured_media_disk_s3(): void
+    {
+        Storage::fake('s3');
+        config(['filesystems.media_disk' => 's3']);
+
+        $file = UploadedFile::fake()->image('road_s3.jpg', 800, 600);
+
+        $response = $this->withHeader('X-Device-ID', 'DEV-TEST-S3')
+                         ->postJson('/api/v1/road-reports', [
+                             'reporter_name' => 'Warga Uji S3',
+                             'description'   => 'Uji penyimpanan ke disk s3',
+                             'severity'      => 'ringan',
+                             'latitude'      => -6.4865,
+                             'longitude'     => 110.7065,
+                             'photo'         => $file,
+                         ]);
+
+        $response->assertStatus(201);
+
+        $report = RoadReport::where('device_id', 'DEV-TEST-S3')->firstOrFail();
+        Storage::disk('s3')->assertExists($report->photo_path);
+        $this->assertNotEmpty($response->json('data.photo_url'));
+    }
 }
