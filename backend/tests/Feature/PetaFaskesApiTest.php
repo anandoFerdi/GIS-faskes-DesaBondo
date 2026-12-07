@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\MapDataUpdated;
 use App\Models\BlockedDevice;
 use App\Models\FacilityCategory;
 use App\Models\HealthFacility;
@@ -9,6 +10,7 @@ use App\Models\RoadReport;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -386,5 +388,91 @@ class PetaFaskesApiTest extends TestCase
         $report = RoadReport::where('device_id', 'DEV-TEST-S3')->firstOrFail();
         Storage::disk('s3')->assertExists($report->photo_path);
         $this->assertNotEmpty($response->json('data.photo_url'));
+    }
+
+    /**
+     * 14. Admin Protected CRUD Facility Categories
+     */
+    public function test_admin_can_crud_facility_categories_and_cannot_delete_used_category(): void
+    {
+        $admin = User::where('email', 'admin@desabondo.id')->firstOrFail();
+        $token = $admin->createToken('test-token')->plainTextToken;
+
+        // Unauthenticated should fail
+        $this->getJson('/api/v1/admin/categories')->assertStatus(401);
+
+        // List with facilities_count
+        $listResponse = $this->withToken($token)->getJson('/api/v1/admin/categories');
+        $listResponse->assertStatus(200)
+                     ->assertJsonStructure([
+                         'data' => [
+                             '*' => ['id', 'name', 'slug', 'icon_marker', 'facilities_count'],
+                         ],
+                     ]);
+
+        // Create
+        $createResponse = $this->withToken($token)->postJson('/api/v1/admin/categories', [
+            'name'        => 'Posyandu Lansia',
+            'icon_marker' => 'icon-posyandu.png',
+        ]);
+        $createResponse->assertStatus(201)
+                       ->assertJsonPath('data.slug', 'posyandu-lansia')
+                       ->assertJsonPath('data.facilities_count', 0);
+
+        $categoryId = $createResponse->json('data.id');
+
+        // Duplicate slug rejected
+        $this->withToken($token)->postJson('/api/v1/admin/categories', [
+            'name' => 'Posyandu Lansia',
+        ])->assertStatus(422);
+
+        // Update
+        $updateResponse = $this->withToken($token)->putJson('/api/v1/admin/categories/' . $categoryId, [
+            'name'        => 'Posyandu Terpadu',
+            'slug'        => 'posyandu-terpadu',
+            'icon_marker' => 'icon-terpadu.png',
+        ]);
+        $updateResponse->assertStatus(200)
+                       ->assertJsonPath('data.name', 'Posyandu Terpadu')
+                       ->assertJsonPath('data.slug', 'posyandu-terpadu');
+
+        // Delete unused succeeds
+        $this->withToken($token)->deleteJson('/api/v1/admin/categories/' . $categoryId)
+             ->assertStatus(204);
+
+        // Delete category that still has facilities should fail with 422
+        $usedCategory = FacilityCategory::has('facilities')->firstOrFail();
+        $this->withToken($token)->deleteJson('/api/v1/admin/categories/' . $usedCategory->id)
+             ->assertStatus(422);
+    }
+
+    /**
+     * 15. Model Observer dispatches MapDataUpdated broadcast event on create/update/delete
+     */
+    public function test_map_data_updated_event_is_dispatched_on_model_changes(): void
+    {
+        Event::fake([MapDataUpdated::class]);
+
+        $category = FacilityCategory::create([
+            'name'        => 'Lab Kesehatan',
+            'slug'        => 'lab-kesehatan',
+            'icon_marker' => 'icon-lab.png',
+        ]);
+
+        Event::assertDispatched(MapDataUpdated::class, function (MapDataUpdated $event) {
+            return $event->entity === 'category' && $event->action === 'created';
+        });
+
+        $category->update(['name' => 'Lab Kesehatan Bondo']);
+
+        Event::assertDispatched(MapDataUpdated::class, function (MapDataUpdated $event) {
+            return $event->entity === 'category' && $event->action === 'updated';
+        });
+
+        $category->delete();
+
+        Event::assertDispatched(MapDataUpdated::class, function (MapDataUpdated $event) {
+            return $event->entity === 'category' && $event->action === 'deleted';
+        });
     }
 }

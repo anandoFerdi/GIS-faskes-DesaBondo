@@ -20,8 +20,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         gd \
     && rm -rf /var/lib/apt/lists/*
 
-# Enable Apache mod_rewrite and set DocumentRoot to Laravel's public/ directory
+# Suppress Apache ServerName warning & enable mod_rewrite for Laravel public/
 RUN a2enmod rewrite \
+    && echo "ServerName localhost" >> /etc/apache2/apache2.conf \
     && sed -ri -e 's!/var/www/html!/var/www/html/public!g' /etc/apache2/sites-available/*.conf \
     && sed -ri -e 's!/var/www/!/var/www/html/public!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf \
     && printf '<Directory /var/www/html/public>\n\tOptions Indexes FollowSymLinks\n\tAllowOverride All\n\tRequire all granted\n</Directory>\n' > /etc/apache2/conf-available/laravel.conf \
@@ -61,12 +62,13 @@ RUN mkdir -p \
     && chown -R www-data:www-data storage bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache
 
-EXPOSE 10000
+EXPOSE 8080
 
-# Configure Render's dynamic $PORT, create storage symlink, cache Laravel config/routes, and start Apache
-CMD sh -c 'sed -ri "s/Listen 80/Listen ${PORT:-10000}/g" /etc/apache2/ports.conf && \
-    sed -ri "s/<VirtualHost \*:80>/<VirtualHost *:${PORT:-10000}>/g" /etc/apache2/sites-available/000-default.conf && \
+# Configure dynamic $PORT (Railway/Render), create storage symlink, cache Laravel config/routes/views, and start Apache
+CMD sh -c 'sed -ri "s/Listen [0-9]+/Listen ${PORT:-8080}/g" /etc/apache2/ports.conf && \
+    sed -ri "s/<VirtualHost \*:[0-9]+>/<VirtualHost *:${PORT:-8080}>/g" /etc/apache2/sites-available/000-default.conf && \
     php artisan storage:link --force || true && \
     php artisan config:cache && \
     php artisan route:cache && \
+    php artisan view:cache && \
     apache2-foreground'
