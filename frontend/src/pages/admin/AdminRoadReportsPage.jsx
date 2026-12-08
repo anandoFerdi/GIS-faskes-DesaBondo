@@ -19,28 +19,36 @@ import {
   updateAdminRoadReportStatus,
   blockDevice,
 } from '../../services/api';
+import { useMapRealtime } from '../../hooks/useMapRealtime';
 
 export default function AdminRoadReportsPage() {
   const [reports, setReports] = useState([]);
   const [statusFilter, setStatusFilter] = useState('pending');
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadReports = useCallback(async () => {
+  const loadReports = useCallback(async (silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const data = await fetchAdminRoadReports(statusFilter);
       setReports(data);
     } catch (err) {
       console.error('Failed to load road reports:', err);
-      toast.error('Gagal memuat daftar laporan jalan.');
+      if (!silent) toast.error('Gagal memuat daftar laporan jalan.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [statusFilter]);
 
   useEffect(() => {
     loadReports();
   }, [loadReports]);
+
+  useMapRealtime(
+    {
+      road_report: () => loadReports(true),
+    },
+    () => loadReports(true)
+  );
 
   // Update Status Laporan (Verifikasi / Perbaiki / Tolak)
   const handleUpdateStatus = async (report, newStatus) => {

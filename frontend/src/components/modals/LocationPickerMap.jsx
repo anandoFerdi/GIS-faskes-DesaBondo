@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
+import React, { useEffect, useRef } from 'react';
+import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from 'react-leaflet';
 import { pickerMarkerIcon } from '../../utils/leafletIcons';
 import { BONDO_CENTER, isWithinBondoBounds } from '../../utils/geoConstants';
 import { MapPin, Navigation, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -13,14 +13,27 @@ function MapClickHandler({ onLocationChange }) {
   return null;
 }
 
+function MapCenterSync({ lat, lng }) {
+  const map = useMap();
+  useEffect(() => {
+    const center = map.getCenter();
+    if (Math.abs(center.lat - lat) > 0.00001 || Math.abs(center.lng - lng) > 0.00001) {
+      map.panTo([lat, lng], { animate: true });
+    }
+  }, [lat, lng, map]);
+  return null;
+}
+
 export default function LocationPickerMap({
   latitude,
   longitude,
   onChange,
   height = '240px',
 }) {
-  const currentLat = latitude ? parseFloat(latitude) : BONDO_CENTER[0];
-  const currentLng = longitude ? parseFloat(longitude) : BONDO_CENTER[1];
+  const parsedLat = parseFloat(latitude);
+  const parsedLng = parseFloat(longitude);
+  const currentLat = !isNaN(parsedLat) ? parsedLat : BONDO_CENTER[0];
+  const currentLng = !isNaN(parsedLng) ? parsedLng : BONDO_CENTER[1];
   const markerRef = useRef(null);
 
   const isValidBondo = isWithinBondoBounds(currentLat, currentLng);
@@ -95,6 +108,7 @@ export default function LocationPickerMap({
               onChange(parseFloat(lat.toFixed(7)), parseFloat(lng.toFixed(7)))
             }
           />
+          <MapCenterSync lat={currentLat} lng={currentLng} />
         </MapContainer>
 
         {/* Tip floating badge */}

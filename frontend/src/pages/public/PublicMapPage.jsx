@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import MainMap from '../../components/map/MainMap';
 import FloatingTopBar from '../../components/map/FloatingTopBar';
@@ -16,6 +16,7 @@ import {
 } from '../../services/api';
 import { fetchOsrmRoute, findRoadDamagesOnRoute } from '../../utils/routing';
 import { BONDO_CENTER } from '../../utils/geoConstants';
+import { useMapRealtime } from '../../hooks/useMapRealtime';
 import { RefreshCw } from 'lucide-react';
 
 export default function PublicMapPage() {
@@ -67,11 +68,15 @@ export default function PublicMapPage() {
   }, []);
 
   // 2. Load Categories
-  useEffect(() => {
+  const loadCategories = useCallback(() => {
     fetchCategories()
       .then((data) => setCategories(Array.isArray(data) ? data : []))
       .catch((err) => console.error('Gagal load categories:', err));
   }, []);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
 
   // 3. Load Road Reports (Verified)
   const loadRoadReports = useCallback(() => {
@@ -84,29 +89,83 @@ export default function PublicMapPage() {
     loadRoadReports();
   }, [loadRoadReports]);
 
+  // Request guards untuk mencegah race condition / stale error
+  const facilitiesAbortRef = useRef(null);
+  const facilitiesRequestIdRef = useRef(0);
+
   // 4. Load Facilities with Search & Category Filter
-  const loadFacilities = useCallback(() => {
-    setIsLoading(true);
-    setLoadError(false);
-    fetchPublicFaskes({
-      search: searchQuery,
-      category_id: selectedCategory,
-    })
+  const loadFacilities = useCallback((silent = false) => {
+    const isSilent = silent === true;
+
+    if (facilitiesAbortRef.current) {
+      facilitiesAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    facilitiesAbortRef.current = controller;
+    const requestId = ++facilitiesRequestIdRef.current;
+
+    if (!isSilent) setIsLoading(true);
+
+    fetchPublicFaskes(
+      {
+        search: searchQuery,
+        category_id: selectedCategory,
+      },
+      { signal: controller.signal }
+    )
       .then((data) => {
+        if (requestId !== facilitiesRequestIdRef.current) return;
         const list = Array.isArray(data) ? data : (data?.data || []);
         setFacilities(list);
+        setLoadError(false);
       })
       .catch((err) => {
+        if (
+          err?.name === 'CanceledError' ||
+          err?.code === 'ERR_CANCELED' ||
+          controller.signal.aborted ||
+          requestId !== facilitiesRequestIdRef.current
+        ) {
+          return;
+        }
         console.error('Gagal load facilities:', err);
-        setLoadError(true);
-        toast.error('Gagal memuat pin faskes. Periksa apakah server backend aktif.');
+        if (!isSilent) {
+          setLoadError(true);
+          toast.error('Gagal memuat pin faskes. Periksa apakah server backend aktif.');
+        }
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (requestId === facilitiesRequestIdRef.current && !isSilent) {
+          setIsLoading(false);
+        }
+      });
   }, [searchQuery, selectedCategory]);
 
   useEffect(() => {
     loadFacilities();
+    return () => {
+      if (facilitiesAbortRef.current) {
+        facilitiesAbortRef.current.abort();
+      }
+    };
   }, [loadFacilities]);
+
+  // 5. Real-time sync via Laravel Reverb WebSocket (+ saat tab kembali aktif)
+  useMapRealtime(
+    {
+      faskes: () => loadFacilities(true),
+      category: () => {
+        loadCategories();
+        loadFacilities(true);
+      },
+      road_report: () => loadRoadReports(),
+    },
+    () => {
+      loadCategories();
+      loadFacilities(true);
+      loadRoadReports();
+    }
+  );
 
   // Handle pilih faskes dari klik marker
   const handleSelectFacility = async (faskes) => {
@@ -273,7 +332,7 @@ export default function PublicMapPage() {
         <div className="absolute top-24 left-1/2 -translate-x-1/2 z-[1001] bg-red-600 text-white px-4 py-2 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-top duration-200">
           <span>Gagal terhubung ke backend API</span>
           <button
-            onClick={loadFacilities}
+            onClick={() => loadFacilities(false)}
             className="px-2 py-1 bg-white/20 hover:bg-white/30 rounded-lg flex items-center gap-1 text-[11px]"
           >
             <RefreshCw className="w-3 h-3" /> Coba Lagi

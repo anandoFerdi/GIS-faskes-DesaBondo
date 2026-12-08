@@ -9,6 +9,7 @@ import PublicMapPage from './pages/public/PublicMapPage';
 import AdminLoginPage from './pages/admin/AdminLoginPage';
 import AdminLayout from './components/admin/AdminLayout';
 import AdminFacilityListPage from './pages/admin/AdminFacilityListPage';
+import AdminCategoryListPage from './pages/admin/AdminCategoryListPage';
 import AdminRoadReportsPage from './pages/admin/AdminRoadReportsPage';
 import ProtectedRoute from './components/common/ProtectedRoute';
 
@@ -55,6 +56,7 @@ export default function App() {
           <Route element={<AdminLayout />}>
             <Route index element={<Navigate to="/admin/faskes" replace />} />
             <Route path="faskes" element={<AdminFacilityListPage />} />
+            <Route path="kategori" element={<AdminCategoryListPage />} />
             <Route path="laporan-jalan" element={<AdminRoadReportsPage />} />
           </Route>
         </Route>

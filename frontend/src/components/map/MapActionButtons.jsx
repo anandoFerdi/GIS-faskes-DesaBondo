@@ -1,6 +1,5 @@
 import React from 'react';
-import { Crosshair, AlertTriangle, ShieldCheck } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Crosshair, AlertTriangle } from 'lucide-react';
 
 export default function MapActionButtons({
   onCenterUserLocation,
@@ -30,16 +29,6 @@ export default function MapActionButtons({
         <AlertTriangle className="w-4 h-4 md:w-5 md:h-5 text-white shrink-0" />
         <span>Laporkan Jalan Rusak</span>
       </button>
-
-      {/* Tautan Halus Login Admin */}
-      <Link
-        to="/admin/login"
-        className="py-1.5 px-2.5 bg-white/80 backdrop-blur-md hover:bg-white text-[11px] font-medium text-slate-600 hover:text-slate-900 rounded-xl shadow-sm border border-slate-200/60 flex items-center gap-1.5 transition-all"
-        title="Masuk ke Panel Admin"
-      >
-        <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
-        <span>Login Admin</span>
-      </Link>
     </div>
   );
 }

@@ -18,7 +18,7 @@ import {
   BONDO_DEFAULT_ZOOM,
   BASEMAPS,
 } from '../../utils/geoConstants';
-import bondoBoundaryGeoJson from '../../data/batas-bondo-v4.json';
+import bondoBoundaryGeoJson from '../../data/batas-bondo-final.json';
 import { Clock, Navigation, Info, AlertTriangle, Calendar } from 'lucide-react';
 import MarkerClusterGroup from './MarkerClusterGroup';
 

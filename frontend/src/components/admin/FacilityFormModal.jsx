@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, Camera, Loader2, MapPin, Tag } from 'lucide-react';
+import { X, Plus, Camera, Loader2, MapPin, Tag, Compass, CheckCircle2, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import LocationPickerMap from '../modals/LocationPickerMap';
 import { createAdminFaskes, updateAdminFaskes } from '../../services/api';
-import { BONDO_CENTER, isWithinBondoBounds } from '../../utils/geoConstants';
+import { BONDO_CENTER, BONDO_BOUNDS, isWithinBondoBounds } from '../../utils/geoConstants';
 
 export default function FacilityFormModal({
   isOpen,
@@ -22,8 +22,9 @@ export default function FacilityFormModal({
   const [phone, setPhone] = useState('');
   const [isOpen24Hours, setIsOpen24Hours] = useState(false);
   const [isActive, setIsActive] = useState(true);
-  const [latitude, setLatitude] = useState(BONDO_CENTER[0]);
-  const [longitude, setLongitude] = useState(BONDO_CENTER[1]);
+  const [latitude, setLatitude] = useState(String(BONDO_CENTER[0]));
+  const [longitude, setLongitude] = useState(String(BONDO_CENTER[1]));
+  const [locationMode, setLocationMode] = useState('map'); // 'map' | 'manual'
 
   // Dynamic Tags Input untuk services
   const [services, setServices] = useState([]);
@@ -44,8 +45,9 @@ export default function FacilityFormModal({
       setPhone(facility.phone || '');
       setIsOpen24Hours(Boolean(facility.is_open_24_hours));
       setIsActive(facility.is_active !== undefined ? Boolean(facility.is_active) : true);
-      setLatitude(parseFloat(facility.latitude) || BONDO_CENTER[0]);
-      setLongitude(parseFloat(facility.longitude) || BONDO_CENTER[1]);
+      setLatitude(String(parseFloat(facility.latitude) || BONDO_CENTER[0]));
+      setLongitude(String(parseFloat(facility.longitude) || BONDO_CENTER[1]));
+      setLocationMode('map');
       setServices(Array.isArray(facility.services) ? facility.services : []);
       setPhotoPreview(facility.photo_url || null);
       setPhotoFile(null);
@@ -58,8 +60,9 @@ export default function FacilityFormModal({
       setPhone('');
       setIsOpen24Hours(false);
       setIsActive(true);
-      setLatitude(BONDO_CENTER[0]);
-      setLongitude(BONDO_CENTER[1]);
+      setLatitude(String(BONDO_CENTER[0]));
+      setLongitude(String(BONDO_CENTER[1]));
+      setLocationMode('map');
       setServices([]);
       setPhotoPreview(null);
       setPhotoFile(null);
@@ -97,7 +100,13 @@ export default function FacilityFormModal({
     if (!description.trim()) return toast.error('Deskripsi faskes wajib diisi.');
     if (!operatingHours.trim()) return toast.error('Jam operasional wajib diisi.');
 
-    if (!isWithinBondoBounds(latitude, longitude)) {
+    const parsedLat = parseFloat(latitude);
+    const parsedLng = parseFloat(longitude);
+    if (isNaN(parsedLat) || isNaN(parsedLng)) {
+      return toast.error('Koordinat latitude dan longitude harus berupa angka yang valid.');
+    }
+
+    if (!isWithinBondoBounds(parsedLat, parsedLng)) {
       return toast.error('Koordinat berada di luar wilayah Desa Bondo!');
     }
 
@@ -111,8 +120,8 @@ export default function FacilityFormModal({
       formData.append('operating_hours', operatingHours.trim());
       formData.append('is_open_24_hours', isOpen24Hours ? '1' : '0');
       formData.append('is_active', isActive ? '1' : '0');
-      formData.append('latitude', latitude);
-      formData.append('longitude', longitude);
+      formData.append('latitude', parsedLat);
+      formData.append('longitude', parsedLng);
 
       if (phone.trim()) {
         formData.append('phone', phone.trim());
@@ -206,16 +215,101 @@ export default function FacilityFormModal({
             </div>
           </div>
 
-          {/* Baris 2: Mini-Map Picker */}
-          <LocationPickerMap
-            latitude={latitude}
-            longitude={longitude}
-            onChange={(lat, lng) => {
-              setLatitude(lat);
-              setLongitude(lng);
-            }}
-            height="220px"
-          />
+          {/* Baris 2: Penentuan Lokasi (Pilih via Peta atau Input Koordinat Manual) */}
+          <div className="space-y-3 p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-emerald-600" />
+                Lokasi Fasilitas Kesehatan
+              </span>
+
+              <div className="inline-flex p-1 rounded-xl bg-slate-200/70 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setLocationMode('map')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all ${
+                    locationMode === 'map'
+                      ? 'bg-white text-emerald-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  Pilih via Peta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLocationMode('manual')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all ${
+                    locationMode === 'manual'
+                      ? 'bg-white text-emerald-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  Input Koordinat
+                </button>
+              </div>
+            </div>
+
+            {locationMode === 'map' ? (
+              <LocationPickerMap
+                latitude={latitude}
+                longitude={longitude}
+                onChange={(lat, lng) => {
+                  setLatitude(String(lat));
+                  setLongitude(String(lng));
+                }}
+                height="220px"
+              />
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Latitude <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={latitude}
+                      onChange={(e) => setLatitude(e.target.value)}
+                      placeholder="-6.4880000"
+                      required
+                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Longitude <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={longitude}
+                      onChange={(e) => setLongitude(e.target.value)}
+                      placeholder="110.7060000"
+                      required
+                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="text-[11px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                  {isWithinBondoBounds(latitude, longitude) ? (
+                    <span className="text-emerald-700 font-medium flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      Koordinat valid dan berada di dalam wilayah Desa Bondo.
+                    </span>
+                  ) : (
+                    <span className="text-red-600 font-medium flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      Koordinat harus berada di Desa Bondo (Lat {BONDO_BOUNDS.minLat} s/d {BONDO_BOUNDS.maxLat}, Lng {BONDO_BOUNDS.minLng} s/d {BONDO_BOUNDS.maxLng}).
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Baris 3: Alamat & Jam Operasional */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
