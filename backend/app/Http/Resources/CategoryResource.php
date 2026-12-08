@@ -10,10 +10,11 @@ class CategoryResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id'          => $this->id,
-            'name'        => $this->name,
-            'slug'        => $this->slug,
-            'icon_marker' => $this->icon_marker,
+            'id'               => $this->id,
+            'name'             => $this->name,
+            'slug'             => $this->slug,
+            'icon_marker'      => $this->icon_marker,
+            'facilities_count' => $this->whenCounted('facilities'),
         ];
     }
 }

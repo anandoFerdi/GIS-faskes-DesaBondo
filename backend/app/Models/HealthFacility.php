@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\Storage;
+use App\Services\MediaStorageService;
 
 class HealthFacility extends Model
 {
@@ -39,11 +39,7 @@ class HealthFacility extends Model
 
     public function getPhotoUrlAttribute(): ?string
     {
-        if (!$this->photo_path) {
-            return null;
-        }
-
-        return Storage::disk('public')->url($this->photo_path);
+        return MediaStorageService::url($this->photo_path);
     }
 
     public function category(): BelongsTo

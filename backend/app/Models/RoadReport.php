@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Storage;
+use App\Services\MediaStorageService;
 
 class RoadReport extends Model
 {
@@ -33,11 +33,7 @@ class RoadReport extends Model
 
     public function getPhotoUrlAttribute(): ?string
     {
-        if (!$this->photo_path) {
-            return null;
-        }
-
-        return Storage::disk('public')->url($this->photo_path);
+        return MediaStorageService::url($this->photo_path);
     }
 
     public function getReporterNameDisplayAttribute(): string

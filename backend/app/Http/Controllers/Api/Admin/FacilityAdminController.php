@@ -7,11 +7,9 @@ use App\Http\Requests\StoreFacilityRequest;
 use App\Http\Requests\UpdateFacilityRequest;
 use App\Http\Resources\FacilityDetailResource;
 use App\Models\HealthFacility;
+use App\Services\MediaStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class FacilityAdminController extends Controller
@@ -32,7 +30,7 @@ class FacilityAdminController extends Controller
         }
 
         if ($request->hasFile('photo')) {
-            $data['photo_path'] = $this->uploadAndCompressPhoto(
+            $data['photo_path'] = MediaStorageService::storePhoto(
                 $request->file('photo'),
                 'health-facilities'
             );
@@ -58,11 +56,9 @@ class FacilityAdminController extends Controller
         }
 
         if ($request->hasFile('photo')) {
-            if ($facility->photo_path) {
-                Storage::disk('public')->delete($facility->photo_path);
-            }
+            MediaStorageService::delete($facility->photo_path);
 
-            $data['photo_path'] = $this->uploadAndCompressPhoto(
+            $data['photo_path'] = MediaStorageService::storePhoto(
                 $request->file('photo'),
                 'health-facilities'
             );
@@ -80,44 +76,10 @@ class FacilityAdminController extends Controller
     {
         $facility = HealthFacility::findOrFail($id);
 
-        if ($facility->photo_path) {
-            Storage::disk('public')->delete($facility->photo_path);
-        }
+        MediaStorageService::delete($facility->photo_path);
 
         $facility->delete();
 
         return response()->json(null, 204);
-    }
-
-    private function uploadAndCompressPhoto(UploadedFile $file, string $subdir): string
-    {
-        $path = $file->store("photos/{$subdir}", 'public');
-
-        try {
-            $absolutePath = Storage::disk('public')->path($path);
-
-            if (class_exists(\Intervention\Image\ImageManager::class)) {
-                $manager = \Intervention\Image\ImageManager::gd();
-                $image = $manager->read($absolutePath);
-
-                if ($image->width() > 1200) {
-                    $image->scale(width: 1200);
-                }
-
-                $image->save($absolutePath);
-            } elseif (class_exists(\Intervention\Image\Laravel\Facades\Image::class)) {
-                $image = \Intervention\Image\Laravel\Facades\Image::read($absolutePath);
-
-                if ($image->width() > 1200) {
-                    $image->scale(width: 1200);
-                }
-
-                $image->save($absolutePath);
-            }
-        } catch (\Throwable $e) {
-            Log::warning('Image compression failed: ' . $e->getMessage());
-        }
-
-        return $path;
     }
 }

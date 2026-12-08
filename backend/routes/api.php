@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\FacilityController;
 use App\Http\Controllers\Api\RoadReportController;
 use App\Http\Controllers\Api\Admin\BlockedDeviceController;
+use App\Http\Controllers\Api\Admin\CategoryAdminController;
 use App\Http\Controllers\Api\Admin\FacilityAdminController;
 use App\Http\Controllers\Api\Admin\RoadReportAdminController;
 use Illuminate\Support\Facades\Route;
@@ -54,6 +55,12 @@ Route::prefix('v1')->group(function () {
     // =========================================================
 
     Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
+
+        // --- Manajemen Kategori Fasilitas ---
+        Route::get('/categories', [CategoryAdminController::class, 'index']);
+        Route::post('/categories', [CategoryAdminController::class, 'store']);
+        Route::put('/categories/{id}', [CategoryAdminController::class, 'update']);
+        Route::delete('/categories/{id}', [CategoryAdminController::class, 'destroy']);
 
         // --- Manajemen Fasilitas Kesehatan ---
         Route::get('/faskes', [FacilityAdminController::class, 'index']);

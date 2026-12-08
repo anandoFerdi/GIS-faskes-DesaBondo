@@ -77,14 +77,14 @@ export async function fetchCategories() {
   return normalizeArrayResponse(res);
 }
 
-export async function fetchPublicFaskes(params = {}) {
+export async function fetchPublicFaskes(params = {}, options = {}) {
   const query = new URLSearchParams();
   if (params.search) query.append('search', params.search);
   if (params.category_id) query.append('category_id', params.category_id);
 
   const queryString = query.toString();
   const url = queryString ? `/faskes?${queryString}` : '/faskes';
-  const res = await api.get(url);
+  const res = await api.get(url, { signal: options.signal });
   return normalizeArrayResponse(res);
 }
 
@@ -140,6 +140,26 @@ export async function adminLogout() {
 export async function fetchAdminFaskes() {
   const res = await api.get('/admin/faskes');
   return normalizeArrayResponse(res);
+}
+
+export async function fetchAdminCategories() {
+  const res = await api.get('/admin/categories');
+  return normalizeArrayResponse(res);
+}
+
+export async function createAdminCategory(payload) {
+  const res = await api.post('/admin/categories', payload);
+  return res.data?.data || res.data;
+}
+
+export async function updateAdminCategory(id, payload) {
+  const res = await api.put(`/admin/categories/${id}`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function deleteAdminCategory(id) {
+  const res = await api.delete(`/admin/categories/${id}`);
+  return res.data;
 }
 
 export async function createAdminFaskes(formData) {

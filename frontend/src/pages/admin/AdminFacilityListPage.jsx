@@ -19,6 +19,7 @@ import {
   fetchCategories,
   deleteAdminFaskes,
 } from '../../services/api';
+import { useMapRealtime } from '../../hooks/useMapRealtime';
 
 export default function AdminFacilityListPage() {
   const [facilities, setFacilities] = useState([]);
@@ -27,9 +28,9 @@ export default function AdminFacilityListPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingFacility, setEditingFacility] = useState(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const [faskesData, catsData] = await Promise.all([
         fetchAdminFaskes(),
         fetchCategories(),
@@ -38,15 +39,23 @@ export default function AdminFacilityListPage() {
       setCategories(catsData);
     } catch (err) {
       console.error('Failed to load facilities:', err);
-      toast.error('Gagal memuat daftar fasilitas kesehatan.');
+      if (!silent) toast.error('Gagal memuat daftar fasilitas kesehatan.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useMapRealtime(
+    {
+      faskes: () => loadData(true),
+      category: () => loadData(true),
+    },
+    () => loadData(true)
+  );
 
   const handleCreate = () => {
     setEditingFacility(null);

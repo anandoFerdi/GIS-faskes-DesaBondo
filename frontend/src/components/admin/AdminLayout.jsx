@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Building2,
+  Tags,
   AlertTriangle,
   Map,
   LogOut,
@@ -45,6 +46,11 @@ export default function AdminLayout() {
       to: '/admin/faskes',
       label: 'Kelola Faskes',
       icon: Building2,
+    },
+    {
+      to: '/admin/kategori',
+      label: 'Kategori Faskes',
+      icon: Tags,
     },
     {
       to: '/admin/laporan-jalan',
