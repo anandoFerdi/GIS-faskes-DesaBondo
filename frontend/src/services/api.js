@@ -24,9 +24,13 @@ const api = axios.create({
 // 3. Request Interceptor: Sisipkan Device ID & Admin Token
 api.interceptors.request.use(
   (config) => {
-    // Sisipkan Device ID otomatis pada request pelaporan jalan
+    // Sisipkan Device ID otomatis pada request pelaporan jalan & riwayat laporan saya
     const deviceId = getOrCreateDeviceId();
-    if (config.url && config.url.includes('/road-reports') && config.method === 'post') {
+    if (
+      config.url &&
+      config.url.includes('/road-reports') &&
+      (config.method === 'post' || config.url.includes('/road-reports/my'))
+    ) {
       config.headers['X-Device-ID'] = deviceId;
     }
 
@@ -95,6 +99,11 @@ export async function fetchPublicFaskesDetail(id) {
 
 export async function fetchPublicRoadReports() {
   const res = await api.get('/road-reports');
+  return normalizeArrayResponse(res);
+}
+
+export async function fetchMyRoadReports() {
+  const res = await api.get('/road-reports/my');
   return normalizeArrayResponse(res);
 }
 
@@ -184,10 +193,34 @@ export async function deleteAdminFaskes(id) {
   return res.data;
 }
 
-export async function fetchAdminRoadReports(status = '') {
-  const query = status ? `?status=${status}` : '';
+export async function changeAdminPassword({
+  current_password,
+  new_password,
+  new_password_confirmation,
+}) {
+  const res = await api.patch('/admin/password', {
+    current_password,
+    new_password,
+    new_password_confirmation,
+  });
+  return res.data;
+}
+
+export async function fetchAdminStats() {
+  const res = await api.get('/admin/stats');
+  return res.data?.data || res.data;
+}
+
+export async function fetchAdminRoadReports(status = '', page = 1) {
+  const params = new URLSearchParams();
+  if (status) params.append('status', status);
+  if (page && page > 1) params.append('page', String(page));
+  const query = params.toString() ? `?${params.toString()}` : '';
   const res = await api.get(`/admin/road-reports${query}`);
-  return normalizeArrayResponse(res);
+  return {
+    items: normalizeArrayResponse(res),
+    meta: res.data?.meta || null,
+  };
 }
 
 export async function updateAdminRoadReportStatus(id, { status, admin_note }) {
@@ -198,11 +231,26 @@ export async function updateAdminRoadReportStatus(id, { status, admin_note }) {
   return res.data?.data || res.data;
 }
 
+export async function deleteAdminRoadReport(id) {
+  const res = await api.delete(`/admin/road-reports/${id}`);
+  return res.data;
+}
+
+export async function fetchBlockedDevices() {
+  const res = await api.get('/admin/blocked-devices');
+  return normalizeArrayResponse(res);
+}
+
 export async function blockDevice(deviceId, reason = '') {
   const res = await api.post('/admin/blocked-devices', {
     device_id: deviceId,
     reason,
   });
+  return res.data;
+}
+
+export async function unblockDevice(deviceId) {
+  const res = await api.delete(`/admin/blocked-devices/${encodeURIComponent(deviceId)}`);
   return res.data;
 }
 

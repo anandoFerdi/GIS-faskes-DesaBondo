@@ -10,6 +10,7 @@ use App\Models\RoadReport;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
@@ -25,7 +26,11 @@ class PetaFaskesApiTest extends TestCase
         $this->seed();
         RateLimiter::clear('admin-login:admin@desabondo.id|127.0.0.1');
         RateLimiter::clear('admin-login:wrong@desabondo.id|127.0.0.1');
+        Cache::forget('admin-login:state:' . sha1('admin@desabondo.id|127.0.0.1'));
+        Cache::forget('admin-login:state:' . sha1('wrong@desabondo.id|127.0.0.1'));
         RateLimiter::clear('road-report-device:DEV-TEST-001');
+        RateLimiter::clear('road-report-device:DEV-NORTH-001');
+        RateLimiter::clear('road-report-device:DEV-NORTH-002');
         RateLimiter::clear('road-report-ip:127.0.0.1');
     }
 
@@ -474,5 +479,403 @@ class PetaFaskesApiTest extends TestCase
         Event::assertDispatched(MapDataUpdated::class, function (MapDataUpdated $event) {
             return $event->entity === 'category' && $event->action === 'deleted';
         });
+    }
+
+    /**
+     * 16. Admin Login Progressive Cooldown (1m -> 5m -> 15m -> 30m -> 1h) and reset on success
+     */
+    public function test_admin_login_progressive_cooldown_escalates_and_resets_on_success(): void
+    {
+        $email = 'admin@desabondo.id';
+        $expectedCooldowns = [
+            1 => 60,
+            2 => 300,
+            3 => 900,
+            4 => 1800,
+            5 => 3600,
+            6 => 3600, // capped at 1 hour
+        ];
+
+        foreach ($expectedCooldowns as $stage => $seconds) {
+            for ($i = 0; $i < 5; $i++) {
+                $failRes = $this->postJson('/api/v1/admin/login', [
+                    'email'    => $email,
+                    'password' => 'WrongPassword',
+                ]);
+                $failRes->assertStatus(401)
+                        ->assertJsonPath('remaining_attempts', 4 - $i);
+            }
+
+            $blockedRes = $this->postJson('/api/v1/admin/login', [
+                'email'    => $email,
+                'password' => 'WrongPassword',
+            ]);
+
+            $blockedRes->assertStatus(429)
+                       ->assertJsonPath('cooldown_stage', min($stage, 5));
+
+            $retryAfter = $blockedRes->json('retry_after');
+            $this->assertGreaterThan($seconds - 5, $retryAfter);
+            $this->assertLessThanOrEqual($seconds, $retryAfter);
+
+            // Fast-forward past current cooldown
+            $this->travel($seconds + 1)->seconds();
+        }
+
+        // Login with valid credentials resets the progressive cooldown stage
+        $this->postJson('/api/v1/admin/login', [
+            'email'    => $email,
+            'password' => 'Admin@Bondo2026',
+        ])->assertStatus(200);
+
+        // Next 5 failures should start back at stage 1 (60s)
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson('/api/v1/admin/login', [
+                'email'    => $email,
+                'password' => 'WrongPassword',
+            ])->assertStatus(401);
+        }
+
+        $resetCheck = $this->postJson('/api/v1/admin/login', [
+            'email'    => $email,
+            'password' => 'WrongPassword',
+        ]);
+        $resetCheck->assertStatus(429)
+                   ->assertJsonPath('cooldown_stage', 1);
+        $this->assertLessThanOrEqual(60, $resetCheck->json('retry_after'));
+    }
+
+    /**
+     * 17. Admin can list blocked devices and unblock them
+     */
+    public function test_admin_can_list_and_unblock_blocked_devices(): void
+    {
+        // Unauthenticated should fail
+        $this->getJson('/api/v1/admin/blocked-devices')->assertStatus(401);
+
+        $admin = User::where('email', 'admin@desabondo.id')->firstOrFail();
+        $token = $admin->createToken('test-token')->plainTextToken;
+
+        BlockedDevice::create([
+            'device_id' => 'DEV-SPAM-001',
+            'reason'    => 'Foto tidak sesuai',
+        ]);
+        BlockedDevice::create([
+            'device_id' => 'DEV-SPAM-002',
+            'reason'    => 'Spam berulang',
+        ]);
+
+        $listResponse = $this->withToken($token)->getJson('/api/v1/admin/blocked-devices');
+        $listResponse->assertStatus(200)
+                     ->assertJsonCount(2, 'data')
+                     ->assertJsonStructure([
+                         'data' => [
+                             '*' => ['id', 'device_id', 'reason', 'created_at'],
+                         ],
+                     ]);
+
+        // Unblock one device
+        $this->withToken($token)->deleteJson('/api/v1/admin/blocked-devices/DEV-SPAM-001')
+             ->assertStatus(204);
+
+        // Listing should now only contain 1 device
+        $afterUnblock = $this->withToken($token)->getJson('/api/v1/admin/blocked-devices');
+        $afterUnblock->assertStatus(200)
+                     ->assertJsonCount(1, 'data')
+                     ->assertJsonPath('data.0.device_id', 'DEV-SPAM-002');
+    }
+
+    /**
+     * 18. Geofencing accepts northern Desa Bondo boundary (-6.4437) and rejects outside (-6.4300)
+     */
+    public function test_geofencing_accepts_updated_northern_bondo_boundary(): void
+    {
+        Storage::fake('public');
+        $admin = User::where('email', 'admin@desabondo.id')->firstOrFail();
+        $token = $admin->createToken('test-token')->plainTextToken;
+        $category = FacilityCategory::firstOrFail();
+
+        // Facility at -6.4437 should succeed
+        $this->withToken($token)->postJson('/api/v1/admin/faskes', [
+            'category_id'     => $category->id,
+            'name'            => 'Pustu Bondo Utara',
+            'description'     => 'Layanan kesehatan wilayah utara Desa Bondo',
+            'address'         => 'Pesisir Utara Desa Bondo',
+            'latitude'        => -6.4437,
+            'longitude'       => 110.7200,
+            'operating_hours' => '08.00 - 14.00 WIB',
+        ])->assertStatus(201);
+
+        // Road report at -6.4437 should succeed
+        $file = UploadedFile::fake()->image('north.jpg', 400, 300);
+        $this->withHeader('X-Device-ID', 'DEV-NORTH-001')
+             ->postJson('/api/v1/road-reports', [
+                 'description' => 'Jalan rusak dekat pantai utara Bondo',
+                 'severity'    => 'sedang',
+                 'latitude'    => -6.4437,
+                 'longitude'   => 110.7200,
+                 'photo'       => $file,
+             ])->assertStatus(201);
+
+        // Outside north (-6.4300) still rejected
+        $file2 = UploadedFile::fake()->image('outside.jpg', 400, 300);
+        $this->withHeader('X-Device-ID', 'DEV-NORTH-002')
+             ->postJson('/api/v1/road-reports', [
+                 'description' => 'Di luar batas utara',
+                 'severity'    => 'ringan',
+                 'latitude'    => -6.4300,
+                 'longitude'   => 110.7200,
+                 'photo'       => $file2,
+             ])->assertStatus(422)->assertJsonValidationErrors(['latitude']);
+    }
+
+    /**
+     * 19. Updating facility with empty phone and empty services resets them
+     */
+    public function test_admin_can_clear_phone_and_services_when_updating_facility(): void
+    {
+        $admin = User::where('email', 'admin@desabondo.id')->firstOrFail();
+        $token = $admin->createToken('test-token')->plainTextToken;
+        $facility = HealthFacility::firstOrFail();
+
+        $this->assertNotEmpty($facility->phone);
+        $this->assertNotEmpty($facility->services);
+
+        $response = $this->withToken($token)->postJson('/api/v1/admin/faskes/' . $facility->id, [
+            '_method'  => 'PUT',
+            'phone'    => '',
+            'services' => '',
+        ]);
+
+        $response->assertStatus(200)
+                 ->assertJsonPath('data.phone', null)
+                 ->assertJsonPath('data.services', []);
+
+        $facility->refresh();
+        $this->assertNull($facility->phone);
+        $this->assertEmpty($facility->services);
+    }
+
+    /**
+     * 20. Admin road reports pagination & delete report with photo cleanup
+     */
+    public function test_admin_road_reports_pagination_and_delete(): void
+    {
+        Storage::fake('public');
+        config(['filesystems.media_disk' => 'public']);
+
+        // Unauthorized delete fails
+        $this->deleteJson('/api/v1/admin/road-reports/1')->assertStatus(401);
+
+        $admin = User::where('email', 'admin@desabondo.id')->firstOrFail();
+        $token = $admin->createToken('test-token')->plainTextToken;
+
+        $reports = [];
+        for ($i = 1; $i <= 25; $i++) {
+            $path = "photos/road-reports/test-{$i}.jpg";
+            Storage::disk('public')->put($path, 'dummy');
+            $reports[] = RoadReport::create([
+                'device_id'   => "DEV-PAGE-{$i}",
+                'ip_address'  => '127.0.0.1',
+                'description' => "Laporan ke-{$i}",
+                'severity'    => 'ringan',
+                'latitude'    => -6.4850,
+                'longitude'   => 110.7050,
+                'photo_path'  => $path,
+                'status'      => 'pending',
+            ]);
+        }
+
+        // Page 1 returns 20 items
+        $page1 = $this->withToken($token)->getJson('/api/v1/admin/road-reports?status=pending&page=1');
+        $page1->assertStatus(200)
+              ->assertJsonCount(20, 'data')
+              ->assertJsonPath('meta.total', 25)
+              ->assertJsonPath('meta.last_page', 2);
+
+        // Page 2 returns 5 items
+        $page2 = $this->withToken($token)->getJson('/api/v1/admin/road-reports?status=pending&page=2');
+        $page2->assertStatus(200)
+              ->assertJsonCount(5, 'data')
+              ->assertJsonPath('meta.current_page', 2);
+
+        // Delete first report & verify photo removed
+        $target = $reports[0];
+        $this->withToken($token)->deleteJson('/api/v1/admin/road-reports/' . $target->id)
+             ->assertStatus(204);
+
+        $this->assertDatabaseMissing('road_reports', ['id' => $target->id]);
+        Storage::disk('public')->assertMissing($target->photo_path);
+    }
+
+    /**
+     * 21. Admin can change password
+     */
+    public function test_admin_can_change_password(): void
+    {
+        $this->patchJson('/api/v1/admin/password', [])->assertStatus(401);
+
+        $admin = User::where('email', 'admin@desabondo.id')->firstOrFail();
+        $token = $admin->createToken('test-token')->plainTextToken;
+
+        // Wrong current password rejected
+        $this->withToken($token)->patchJson('/api/v1/admin/password', [
+            'current_password'          => 'WrongOldPass',
+            'new_password'              => 'NewBondo#2026',
+            'new_password_confirmation' => 'NewBondo#2026',
+        ])->assertStatus(422)->assertJsonValidationErrors(['current_password']);
+
+        // Valid change succeeds
+        $this->withToken($token)->patchJson('/api/v1/admin/password', [
+            'current_password'          => 'Admin@Bondo2026',
+            'new_password'              => 'NewBondo#2026',
+            'new_password_confirmation' => 'NewBondo#2026',
+        ])->assertStatus(200);
+
+        // Old password fails, new password succeeds
+        $this->postJson('/api/v1/admin/login', [
+            'email'    => 'admin@desabondo.id',
+            'password' => 'Admin@Bondo2026',
+        ])->assertStatus(401);
+
+        $this->postJson('/api/v1/admin/login', [
+            'email'    => 'admin@desabondo.id',
+            'password' => 'NewBondo#2026',
+        ])->assertStatus(200);
+    }
+
+    /**
+     * 22. Public My Road Reports by X-Device-ID (no login required)
+     */
+    public function test_citizen_can_view_own_road_reports_by_device_id(): void
+    {
+        // Missing header rejected with 400
+        $this->getJson('/api/v1/road-reports/my')->assertStatus(400);
+
+        RoadReport::create([
+            'device_id'   => 'DEV-WARGA-A',
+            'ip_address'  => '10.0.0.1',
+            'description' => 'Jalan berlubang RT 01',
+            'severity'    => 'berat',
+            'latitude'    => -6.4850,
+            'longitude'   => 110.7050,
+            'photo_path'  => 'photos/road-reports/a1.jpg',
+            'status'      => 'pending',
+        ]);
+
+        RoadReport::create([
+            'device_id'   => 'DEV-WARGA-A',
+            'ip_address'  => '10.0.0.1',
+            'description' => 'Aspal retak RT 02',
+            'severity'    => 'ringan',
+            'latitude'    => -6.4860,
+            'longitude'   => 110.7060,
+            'photo_path'  => 'photos/road-reports/a2.jpg',
+            'status'      => 'rejected',
+            'admin_note'  => 'Foto kurang jelas',
+        ]);
+
+        RoadReport::create([
+            'device_id'   => 'DEV-WARGA-B',
+            'ip_address'  => '10.0.0.2',
+            'description' => 'Laporan milik warga lain',
+            'severity'    => 'sedang',
+            'latitude'    => -6.4870,
+            'longitude'   => 110.7070,
+            'photo_path'  => 'photos/road-reports/b1.jpg',
+            'status'      => 'verified',
+        ]);
+
+        $response = $this->withHeader('X-Device-ID', 'DEV-WARGA-A')
+                         ->getJson('/api/v1/road-reports/my');
+
+        $response->assertStatus(200)
+                 ->assertJsonCount(2, 'data');
+
+        $items = $response->json('data');
+        foreach ($items as $item) {
+            $this->assertArrayNotHasKey('ip_address', $item);
+            $this->assertArrayHasKey('admin_note', $item);
+            $this->assertArrayHasKey('updated_at', $item);
+        }
+
+        $rejected = collect($items)->firstWhere('status', 'rejected');
+        $this->assertNotNull($rejected);
+        $this->assertEquals('Foto kurang jelas', $rejected['admin_note']);
+    }
+
+    /**
+     * 23. Admin Dashboard Statistics Endpoint
+     */
+    public function test_admin_can_fetch_dashboard_statistics(): void
+    {
+        $this->getJson('/api/v1/admin/stats')->assertStatus(401);
+
+        $admin = User::where('email', 'admin@desabondo.id')->firstOrFail();
+        $token = $admin->createToken('test-token')->plainTextToken;
+
+        $category = FacilityCategory::firstOrFail();
+        HealthFacility::create([
+            'category_id'      => $category->id,
+            'name'             => 'Faskes Nonaktif Test',
+            'slug'             => 'faskes-nonaktif-test',
+            'description'      => 'Tidak aktif sementara',
+            'address'          => 'Desa Bondo',
+            'latitude'         => -6.4850,
+            'longitude'        => 110.7050,
+            'operating_hours'  => '08.00 - 12.00',
+            'is_open_24_hours' => false,
+            'is_active'        => false,
+        ]);
+
+        RoadReport::create([
+            'device_id'   => 'DEV-STAT-1',
+            'ip_address'  => '127.0.0.1',
+            'description' => 'Pending 1',
+            'severity'    => 'ringan',
+            'latitude'    => -6.4850,
+            'longitude'   => 110.7050,
+            'photo_path'  => 'photos/road-reports/s1.jpg',
+            'status'      => 'pending',
+        ]);
+        RoadReport::create([
+            'device_id'   => 'DEV-STAT-2',
+            'ip_address'  => '127.0.0.1',
+            'description' => 'Verified 1',
+            'severity'    => 'sedang',
+            'latitude'    => -6.4850,
+            'longitude'   => 110.7050,
+            'photo_path'  => 'photos/road-reports/s2.jpg',
+            'status'      => 'verified',
+        ]);
+        RoadReport::create([
+            'device_id'   => 'DEV-STAT-3',
+            'ip_address'  => '127.0.0.1',
+            'description' => 'Repaired 1',
+            'severity'    => 'berat',
+            'latitude'    => -6.4850,
+            'longitude'   => 110.7050,
+            'photo_path'  => 'photos/road-reports/s3.jpg',
+            'status'      => 'repaired',
+        ]);
+
+        BlockedDevice::create([
+            'device_id' => 'DEV-STAT-BLOCKED',
+            'reason'    => 'Spam',
+        ]);
+
+        $response = $this->withToken($token)->getJson('/api/v1/admin/stats');
+
+        $response->assertStatus(200)
+                 ->assertJsonPath('data.facilities.total', 5)
+                 ->assertJsonPath('data.facilities.active', 4)
+                 ->assertJsonPath('data.facilities.inactive', 1)
+                 ->assertJsonPath('data.categories.total', 4)
+                 ->assertJsonPath('data.road_reports.total', 3)
+                 ->assertJsonPath('data.road_reports.pending', 1)
+                 ->assertJsonPath('data.road_reports.verified', 1)
+                 ->assertJsonPath('data.road_reports.repaired', 1)
+                 ->assertJsonPath('data.road_reports.rejected', 0)
+                 ->assertJsonPath('data.blocked_devices.total', 1);
     }
 }

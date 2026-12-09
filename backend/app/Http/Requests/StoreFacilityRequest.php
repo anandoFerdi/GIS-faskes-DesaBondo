@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\WithinBondoBounds;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreFacilityRequest extends FormRequest
@@ -20,24 +21,8 @@ class StoreFacilityRequest extends FormRequest
             'services'         => 'nullable|array',
             'services.*'       => 'string',
             'address'          => 'required|string',
-            'latitude'         => [
-                'required',
-                'numeric',
-                function ($attribute, $value, $fail) {
-                    if ($value < -6.5150 || $value > -6.4650) {
-                        $fail('Koordinat latitude berada di luar wilayah Desa Bondo (harus antara -6.5150 dan -6.4650).');
-                    }
-                },
-            ],
-            'longitude'        => [
-                'required',
-                'numeric',
-                function ($attribute, $value, $fail) {
-                    if ($value < 110.6850 || $value > 110.7450) {
-                        $fail('Koordinat longitude berada di luar wilayah Desa Bondo (harus antara 110.6850 dan 110.7450).');
-                    }
-                },
-            ],
+            'latitude'         => ['required', 'numeric', new WithinBondoBounds('latitude')],
+            'longitude'        => ['required', 'numeric', new WithinBondoBounds('longitude')],
             'operating_hours'  => 'required|string|max:150',
             'is_open_24_hours' => 'sometimes|boolean',
             'phone'            => 'nullable|string|max:20',

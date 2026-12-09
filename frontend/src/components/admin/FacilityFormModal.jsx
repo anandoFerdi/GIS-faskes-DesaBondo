@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Camera, Loader2, MapPin, Tag, Compass, CheckCircle2, AlertCircle } from 'lucide-react';
+import imageCompression from 'browser-image-compression';
 import toast from 'react-hot-toast';
 import LocationPickerMap from '../modals/LocationPickerMap';
 import { createAdminFaskes, updateAdminFaskes } from '../../services/api';
@@ -33,6 +34,7 @@ export default function FacilityFormModal({
   // Photo
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
+  const [isCompressing, setIsCompressing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -83,16 +85,33 @@ export default function FacilityFormModal({
     setServices(services.filter((_, i) => i !== index));
   };
 
-  const handlePhotoChange = (e) => {
+  const handlePhotoChange = async (e) => {
     const file = e.target.files[0];
-    if (file) {
+    if (!file) return;
+
+    try {
+      setIsCompressing(true);
+      const compressedFile = await imageCompression(file, {
+        maxSizeMB: 0.5,
+        maxWidthOrHeight: 1200,
+        useWebWorker: true,
+      });
+      setPhotoFile(compressedFile);
+      setPhotoPreview(URL.createObjectURL(compressedFile));
+      toast.success(`Foto dikompresi: ${(compressedFile.size / 1024).toFixed(0)} KB`);
+    } catch (error) {
+      console.error('Kompresi foto faskes gagal:', error);
+      toast.error('Gagal mengompresi foto. Menggunakan foto asli.');
       setPhotoFile(file);
       setPhotoPreview(URL.createObjectURL(file));
+    } finally {
+      setIsCompressing(false);
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isCompressing) return toast.error('Tunggu proses kompresi foto selesai.');
 
     if (!name.trim()) return toast.error('Nama faskes wajib diisi.');
     if (!categoryId) return toast.error('Kategori faskes wajib dipilih.');
@@ -123,14 +142,17 @@ export default function FacilityFormModal({
       formData.append('latitude', parsedLat);
       formData.append('longitude', parsedLng);
 
-      if (phone.trim()) {
-        formData.append('phone', phone.trim());
-      }
+      // Kirim phone (termasuk string kosong) agar nilai lama ikut terhapus saat dikosongkan
+      formData.append('phone', phone.trim());
 
-      // Kirim array services
-      services.forEach((s) => {
-        formData.append('services[]', s);
-      });
+      // Kirim array services atau string kosong agar services lama bisa dikosongkan saat edit
+      if (services.length > 0) {
+        services.forEach((s) => {
+          formData.append('services[]', s);
+        });
+      } else if (isEdit) {
+        formData.append('services', '');
+      }
 
       if (photoFile) {
         formData.append('photo', photoFile);
@@ -148,8 +170,16 @@ export default function FacilityFormModal({
       onClose();
     } catch (err) {
       console.error('Save facility error:', err);
+      const validationErrors = err.response?.data?.errors;
+      const firstValidationMsg = validationErrors
+        ? Object.values(validationErrors).flat()[0]
+        : null;
       const errMsg =
-        err.response?.data?.message || 'Gagal menyimpan fasilitas kesehatan.';
+        firstValidationMsg ||
+        err.response?.data?.message ||
+        (err.code === 'ECONNABORTED'
+          ? 'Koneksi timeout. Periksa ukuran foto atau jaringan Anda.'
+          : 'Gagal menyimpan fasilitas kesehatan.');
       toast.error(errMsg);
     } finally {
       setIsSubmitting(false);
@@ -466,12 +496,22 @@ export default function FacilityFormModal({
                 />
               )}
               <label className="flex items-center gap-2 py-2.5 px-4 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer text-xs font-semibold text-slate-700 transition-colors">
-                <Camera className="w-4 h-4 text-emerald-600" />
-                <span>{photoPreview ? 'Ganti Foto' : 'Pilih Foto'}</span>
+                {isCompressing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
+                    <span>Mengompresi...</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-4 h-4 text-emerald-600" />
+                    <span>{photoPreview ? 'Ganti Foto' : 'Pilih Foto'}</span>
+                  </>
+                )}
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handlePhotoChange}
+                  disabled={isCompressing}
                   className="hidden"
                 />
               </label>
@@ -490,7 +530,7 @@ export default function FacilityFormModal({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isCompressing}
               className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/25 transition-all disabled:opacity-50"
             >
               {isSubmitting ? (

@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  LayoutDashboard,
   Building2,
   Tags,
   AlertTriangle,
+  ShieldBan,
+  KeyRound,
   Map,
   LogOut,
   Menu,
@@ -14,9 +17,11 @@ import {
 import toast from 'react-hot-toast';
 import Swal from 'sweetalert2';
 import { adminLogout } from '../../services/api';
+import ChangePasswordModal from './ChangePasswordModal';
 
 export default function AdminLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const navigate = useNavigate();
 
   const userString = localStorage.getItem('admin_user');
@@ -43,6 +48,11 @@ export default function AdminLayout() {
 
   const navItems = [
     {
+      to: '/admin/dashboard',
+      label: 'Ringkasan Statistik',
+      icon: LayoutDashboard,
+    },
+    {
       to: '/admin/faskes',
       label: 'Kelola Faskes',
       icon: Building2,
@@ -56,6 +66,11 @@ export default function AdminLayout() {
       to: '/admin/laporan-jalan',
       label: 'Moderasi Jalan',
       icon: AlertTriangle,
+    },
+    {
+      to: '/admin/perangkat-diblokir',
+      label: 'Perangkat Diblokir',
+      icon: ShieldBan,
     },
   ];
 
@@ -113,7 +128,7 @@ export default function AdminLayout() {
         </nav>
 
         {/* User Info & Logout Button */}
-        <div className="p-4 border-t border-slate-800">
+        <div className="p-4 border-t border-slate-800 space-y-2">
           <div className="flex items-center gap-2.5 mb-3">
             <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300">
               <User className="w-4 h-4" />
@@ -123,6 +138,13 @@ export default function AdminLayout() {
               <div className="text-[10px] text-slate-400 truncate">{user.email}</div>
             </div>
           </div>
+          <button
+            onClick={() => setIsPasswordModalOpen(true)}
+            className="w-full py-2 px-3 bg-slate-800/70 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold rounded-xl border border-slate-700/60 flex items-center justify-center gap-2 transition-colors"
+          >
+            <KeyRound className="w-4 h-4 text-emerald-400" />
+            Ganti Password
+          </button>
           <button
             onClick={handleLogout}
             className="w-full py-2 px-3 bg-slate-800 hover:bg-red-950/40 text-slate-300 hover:text-red-400 text-xs font-semibold rounded-xl border border-slate-700/60 flex items-center justify-center gap-2 transition-colors"
@@ -187,6 +209,17 @@ export default function AdminLayout() {
           <button
             onClick={() => {
               setIsMobileMenuOpen(false);
+              setIsPasswordModalOpen(true);
+            }}
+            className="w-full py-2 px-3 bg-slate-800 text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 border border-slate-700"
+          >
+            <KeyRound className="w-4 h-4 text-emerald-400" />
+            Ganti Password
+          </button>
+
+          <button
+            onClick={() => {
+              setIsMobileMenuOpen(false);
               handleLogout();
             }}
             className="w-full mt-2 py-2 px-3 bg-red-950/40 text-red-400 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 border border-red-900/40"
@@ -201,6 +234,11 @@ export default function AdminLayout() {
       <main className="flex-1 overflow-y-auto p-4 md:p-8">
         <Outlet />
       </main>
+
+      <ChangePasswordModal
+        isOpen={isPasswordModalOpen}
+        onClose={() => setIsPasswordModalOpen(false)}
+      />
     </div>
   );
 }

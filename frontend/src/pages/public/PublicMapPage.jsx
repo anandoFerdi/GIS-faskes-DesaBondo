@@ -7,12 +7,14 @@ import MobileFacilityCard from '../../components/map/MobileFacilityCard';
 import RouteInfoCard from '../../components/map/RouteInfoCard';
 import MapActionButtons from '../../components/map/MapActionButtons';
 import RoadReportModal from '../../components/modals/RoadReportModal';
+import MyRoadReportsModal from '../../components/modals/MyRoadReportsModal';
 import FacilityListSidebar from '../../components/map/FacilityListSidebar';
 import {
   fetchCategories,
   fetchPublicFaskes,
   fetchPublicFaskesDetail,
   fetchPublicRoadReports,
+  fetchMyRoadReports,
 } from '../../services/api';
 import { fetchOsrmRoute, findRoadDamagesOnRoute } from '../../utils/routing';
 import { BONDO_CENTER } from '../../utils/geoConstants';
@@ -50,6 +52,11 @@ export default function PublicMapPage() {
 
   // Modal States
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [isMyReportsOpen, setIsMyReportsOpen] = useState(false);
+  const [myReports, setMyReports] = useState([]);
+  const [isLoadingMyReports, setIsLoadingMyReports] = useState(false);
+  const [unreadStatusCount, setUnreadStatusCount] = useState(0);
+  const [changedReportIds, setChangedReportIds] = useState([]);
 
   // 1. Ambil lokasi GPS User saat pertama kali dibuka
   useEffect(() => {
@@ -88,6 +95,72 @@ export default function PublicMapPage() {
   useEffect(() => {
     loadRoadReports();
   }, [loadRoadReports]);
+
+  // 3b. Load Riwayat Laporan Warga & Deteksi Perubahan Status
+  const isMyReportsOpenRef = useRef(false);
+  isMyReportsOpenRef.current = isMyReportsOpen;
+
+  const loadMyReports = useCallback(async (silent = true) => {
+    const STATUS_LABELS = {
+      pending: 'Menunggu Verifikasi',
+      verified: 'Terverifikasi',
+      repaired: 'Sudah Diperbaiki',
+      rejected: 'Ditolak',
+    };
+
+    try {
+      if (!silent) setIsLoadingMyReports(true);
+      const items = await fetchMyRoadReports();
+      setMyReports(items);
+
+      let prevStatuses = {};
+      try {
+        prevStatuses = JSON.parse(localStorage.getItem('bondo_my_report_statuses') || '{}');
+      } catch {
+        prevStatuses = {};
+      }
+
+      const newlyChanged = [];
+      items.forEach((report) => {
+        const prevStatus = prevStatuses[report.id];
+        if (prevStatus && prevStatus !== report.status) {
+          newlyChanged.push(report);
+        }
+      });
+
+      if (newlyChanged.length > 0) {
+        const changedIds = newlyChanged.map((r) => r.id);
+        setChangedReportIds((prev) => Array.from(new Set([...prev, ...changedIds])));
+
+        if (!isMyReportsOpenRef.current) {
+          setUnreadStatusCount((prev) => prev + newlyChanged.length);
+        }
+
+        newlyChanged.forEach((r) => {
+          const label = STATUS_LABELS[r.status] || r.status;
+          if (r.status === 'rejected') {
+            toast.error(`Laporan #${r.id} Anda ${label}${r.admin_note ? `: ${r.admin_note}` : ''}`);
+          } else {
+            toast.success(`Status laporan #${r.id} Anda: ${label}!`);
+          }
+        });
+      }
+
+      const nextSnapshot = {};
+      items.forEach((report) => {
+        nextSnapshot[report.id] = report.status;
+      });
+      localStorage.setItem('bondo_my_report_statuses', JSON.stringify(nextSnapshot));
+    } catch (err) {
+      console.warn('Gagal memuat riwayat laporan saya:', err);
+    } finally {
+      if (!silent) setIsLoadingMyReports(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMyReports(true);
+  }, [loadMyReports]);
 
   // Request guards untuk mencegah race condition / stale error
   const facilitiesAbortRef = useRef(null);
@@ -158,12 +231,16 @@ export default function PublicMapPage() {
         loadCategories();
         loadFacilities(true);
       },
-      road_report: () => loadRoadReports(),
+      road_report: () => {
+        loadRoadReports();
+        loadMyReports(true);
+      },
     },
     () => {
       loadCategories();
       loadFacilities(true);
       loadRoadReports();
+      loadMyReports(true);
     }
   );
 
@@ -397,6 +474,13 @@ export default function PublicMapPage() {
       <MapActionButtons
         onCenterUserLocation={handleCenterUserLocation}
         onOpenReportModal={() => setIsReportModalOpen(true)}
+        onOpenMyReports={() => {
+          setIsMyReportsOpen(true);
+          setUnreadStatusCount(0);
+          loadMyReports(false);
+        }}
+        myReportsCount={myReports.length}
+        unreadStatusCount={unreadStatusCount}
         isBottomCardActive={Boolean(selectedFacility)}
       />
 
@@ -406,6 +490,32 @@ export default function PublicMapPage() {
         onClose={() => setIsReportModalOpen(false)}
         onSuccess={() => {
           loadRoadReports();
+          loadMyReports(true);
+        }}
+      />
+
+      {/* 9. Modal Riwayat Laporan Warga & Status Notifikasi */}
+      <MyRoadReportsModal
+        isOpen={isMyReportsOpen}
+        onClose={() => {
+          setIsMyReportsOpen(false);
+          setChangedReportIds([]);
+        }}
+        reports={myReports}
+        isLoading={isLoadingMyReports}
+        onRefresh={() => loadMyReports(false)}
+        highlightedIds={changedReportIds}
+        onOpenNewReport={() => setIsReportModalOpen(true)}
+        onLocateReport={(report) => {
+          const lat = parseFloat(report.latitude);
+          const lng = parseFloat(report.longitude);
+          if (!isNaN(lat) && !isNaN(lng)) {
+            if (report.status === 'verified') {
+              setShowRoadReports(true);
+            }
+            setMapCenterTarget([lat, lng]);
+          }
+          setIsMyReportsOpen(false);
         }}
       />
     </div>

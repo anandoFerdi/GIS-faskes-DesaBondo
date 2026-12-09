@@ -9,6 +9,22 @@ use Illuminate\Http\Request;
 
 class BlockedDeviceController extends Controller
 {
+    public function index(): JsonResponse
+    {
+        $devices = BlockedDevice::latest()->get()->map(function (BlockedDevice $device) {
+            return [
+                'id'         => $device->id,
+                'device_id'  => $device->device_id,
+                'reason'     => $device->reason,
+                'created_at' => $device->created_at?->toISOString(),
+            ];
+        });
+
+        return response()->json([
+            'data' => $devices,
+        ]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $request->validate([
