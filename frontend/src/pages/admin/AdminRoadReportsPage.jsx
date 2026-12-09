@@ -9,14 +9,17 @@ import {
   Smartphone,
   MapPin,
   Loader2,
-  ExternalLink,
   MessageSquare,
+  Trash2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Swal from 'sweetalert2';
 import {
   fetchAdminRoadReports,
   updateAdminRoadReportStatus,
+  deleteAdminRoadReport,
   blockDevice,
 } from '../../services/api';
 import { useMapRealtime } from '../../hooks/useMapRealtime';
@@ -24,20 +27,27 @@ import { useMapRealtime } from '../../hooks/useMapRealtime';
 export default function AdminRoadReportsPage() {
   const [reports, setReports] = useState([]);
   const [statusFilter, setStatusFilter] = useState('pending');
+  const [page, setPage] = useState(1);
+  const [paginationMeta, setPaginationMeta] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const loadReports = useCallback(async (silent = false) => {
     try {
       if (!silent) setIsLoading(true);
-      const data = await fetchAdminRoadReports(statusFilter);
-      setReports(data);
+      const { items, meta } = await fetchAdminRoadReports(statusFilter, page);
+      if (items.length === 0 && page > 1) {
+        setPage((prev) => Math.max(1, prev - 1));
+        return;
+      }
+      setReports(items);
+      setPaginationMeta(meta);
     } catch (err) {
       console.error('Failed to load road reports:', err);
       if (!silent) toast.error('Gagal memuat daftar laporan jalan.');
     } finally {
       if (!silent) setIsLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, page]);
 
   useEffect(() => {
     loadReports();
@@ -116,6 +126,31 @@ export default function AdminRoadReportsPage() {
     }
   };
 
+  // Hapus Laporan Jalan Permanen
+  const handleDeleteReport = async (report) => {
+    const result = await Swal.fire({
+      title: 'Hapus Laporan Jalan?',
+      text: `Laporan #${report.id} beserta foto buktinya akan dihapus permanen.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#94a3b8',
+      confirmButtonText: 'Ya, Hapus Permanen',
+      cancelButtonText: 'Batal',
+    });
+
+    if (result.isConfirmed) {
+      try {
+        await deleteAdminRoadReport(report.id);
+        toast.success(`Laporan #${report.id} berhasil dihapus.`);
+        loadReports();
+      } catch (err) {
+        console.error('Delete road report error:', err);
+        toast.error(err.response?.data?.message || 'Gagal menghapus laporan jalan.');
+      }
+    }
+  };
+
   const statusTabs = [
     { key: 'pending', label: 'Menunggu Verifikasi', icon: AlertTriangle, color: 'text-amber-600' },
     { key: 'verified', label: 'Terverifikasi', icon: CheckCircle, color: 'text-emerald-600' },
@@ -143,7 +178,10 @@ export default function AdminRoadReportsPage() {
             return (
               <button
                 key={tab.key}
-                onClick={() => setStatusFilter(tab.key)}
+                onClick={() => {
+                  setStatusFilter(tab.key);
+                  setPage(1);
+                }}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
                   isActive
                     ? 'bg-slate-900 text-white shadow-md shadow-slate-900/20'
@@ -308,20 +346,60 @@ export default function AdminRoadReportsPage() {
                     )}
                   </div>
 
-                  {/* Tombol Blokir Perangkat */}
-                  {report.device_id && (
+                  {/* Tombol Blokir Perangkat & Hapus Laporan */}
+                  <div className={`grid gap-2 ${report.device_id ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    {report.device_id && (
+                      <button
+                        onClick={() => handleBlockDevice(report)}
+                        className="w-full py-1.5 px-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border border-red-200/60"
+                      >
+                        <ShieldBan className="w-3.5 h-3.5 text-red-600" />
+                        Blokir Perangkat
+                      </button>
+                    )}
+
                     <button
-                      onClick={() => handleBlockDevice(report)}
-                      className="w-full py-1.5 px-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border border-red-200/60"
+                      onClick={() => handleDeleteReport(report)}
+                      className="w-full py-1.5 px-2 bg-slate-50 hover:bg-red-50 text-slate-600 hover:text-red-700 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border border-slate-200 hover:border-red-200/60"
                     >
-                      <ShieldBan className="w-3.5 h-3.5 text-red-600" />
-                      Blokir Perangkat Ini
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus Laporan
                     </button>
-                  )}
+                  </div>
                 </div>
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Pagination Bar */}
+      {!isLoading && paginationMeta && paginationMeta.last_page > 1 && (
+        <div className="bg-white px-5 py-3.5 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-500">
+            Halaman <strong className="text-slate-800">{paginationMeta.current_page}</strong> dari{' '}
+            <strong className="text-slate-800">{paginationMeta.last_page}</strong> (Total{' '}
+            <strong className="text-slate-800">{paginationMeta.total}</strong> laporan)
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={paginationMeta.current_page <= 1}
+              className="py-1.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft className="w-4 h-4" /> Sebelumnya
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(paginationMeta.last_page, p + 1))}
+              disabled={paginationMeta.current_page >= paginationMeta.last_page}
+              className="py-1.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Berikutnya <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
     </div>

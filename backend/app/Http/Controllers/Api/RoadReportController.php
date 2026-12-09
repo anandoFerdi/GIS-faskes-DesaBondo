@@ -8,6 +8,7 @@ use App\Http\Resources\RoadReportResource;
 use App\Models\RoadReport;
 use App\Services\MediaStorageService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class RoadReportController extends Controller
@@ -15,6 +16,21 @@ class RoadReportController extends Controller
     public function index(): AnonymousResourceCollection
     {
         $reports = RoadReport::where('status', 'verified')->latest()->get();
+
+        return RoadReportResource::collection($reports);
+    }
+
+    public function myReports(Request $request): JsonResponse|AnonymousResourceCollection
+    {
+        $deviceId = $request->header('X-Device-ID');
+
+        if (empty($deviceId)) {
+            return response()->json([
+                'message' => 'Header X-Device-ID wajib disertakan.',
+            ], 400);
+        }
+
+        $reports = RoadReport::where('device_id', $deviceId)->latest()->get();
 
         return RoadReportResource::collection($reports);
     }

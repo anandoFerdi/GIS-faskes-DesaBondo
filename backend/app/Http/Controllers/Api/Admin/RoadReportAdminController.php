@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\UpdateRoadReportStatusRequest;
 use App\Http\Resources\RoadReportResource;
 use App\Models\RoadReport;
+use App\Services\MediaStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -20,7 +21,8 @@ class RoadReportAdminController extends Controller
             $query->where('status', $request->string('status'));
         }
 
-        $reports = $query->paginate(20);
+        $perPage = min(50, max(1, $request->integer('per_page', 20)));
+        $reports = $query->paginate($perPage);
 
         return RoadReportResource::collection($reports);
     }
@@ -35,5 +37,16 @@ class RoadReportAdminController extends Controller
         ]);
 
         return new RoadReportResource($report);
+    }
+
+    public function destroy(int $id): JsonResponse
+    {
+        $report = RoadReport::findOrFail($id);
+
+        MediaStorageService::delete($report->photo_path);
+
+        $report->delete();
+
+        return response()->json(null, 204);
     }
 }

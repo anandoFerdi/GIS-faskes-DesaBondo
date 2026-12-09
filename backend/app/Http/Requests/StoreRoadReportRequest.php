@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\WithinBondoBounds;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreRoadReportRequest extends FormRequest
@@ -18,24 +19,8 @@ class StoreRoadReportRequest extends FormRequest
             'reporter_phone' => 'nullable|string|max:20',
             'description'    => 'required|string',
             'severity'       => 'required|in:ringan,sedang,berat',
-            'latitude'       => [
-                'required',
-                'numeric',
-                function ($attribute, $value, $fail) {
-                    if ($value < -6.5150 || $value > -6.4650) {
-                        $fail('Koordinat berada di luar wilayah Desa Bondo. Latitude harus antara -6.5150 dan -6.4650.');
-                    }
-                },
-            ],
-            'longitude'      => [
-                'required',
-                'numeric',
-                function ($attribute, $value, $fail) {
-                    if ($value < 110.6850 || $value > 110.7450) {
-                        $fail('Koordinat berada di luar wilayah Desa Bondo. Longitude harus antara 110.6850 dan 110.7450.');
-                    }
-                },
-            ],
+            'latitude'       => ['required', 'numeric', new WithinBondoBounds('latitude')],
+            'longitude'      => ['required', 'numeric', new WithinBondoBounds('longitude')],
             'photo'          => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
         ];
     }

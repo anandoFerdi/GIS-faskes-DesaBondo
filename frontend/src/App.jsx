@@ -8,9 +8,11 @@ import PublicMapPage from './pages/public/PublicMapPage';
 // Admin Pages & Components
 import AdminLoginPage from './pages/admin/AdminLoginPage';
 import AdminLayout from './components/admin/AdminLayout';
+import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminFacilityListPage from './pages/admin/AdminFacilityListPage';
 import AdminCategoryListPage from './pages/admin/AdminCategoryListPage';
 import AdminRoadReportsPage from './pages/admin/AdminRoadReportsPage';
+import AdminBlockedDevicesPage from './pages/admin/AdminBlockedDevicesPage';
 import ProtectedRoute from './components/common/ProtectedRoute';
 
 export default function App() {
@@ -54,10 +56,12 @@ export default function App() {
         {/* Rute Terproteksi Admin (Sanctum Auth Token) */}
         <Route path="/admin" element={<ProtectedRoute />}>
           <Route element={<AdminLayout />}>
-            <Route index element={<Navigate to="/admin/faskes" replace />} />
+            <Route index element={<Navigate to="/admin/dashboard" replace />} />
+            <Route path="dashboard" element={<AdminDashboardPage />} />
             <Route path="faskes" element={<AdminFacilityListPage />} />
             <Route path="kategori" element={<AdminCategoryListPage />} />
             <Route path="laporan-jalan" element={<AdminRoadReportsPage />} />
+            <Route path="perangkat-diblokir" element={<AdminBlockedDevicesPage />} />
           </Route>
         </Route>
 

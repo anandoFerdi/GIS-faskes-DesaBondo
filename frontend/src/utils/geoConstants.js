@@ -4,14 +4,14 @@ export const BONDO_DEFAULT_ZOOM = 14;
 
 export const BONDO_BOUNDS = {
   minLat: -6.5150,
-  maxLat: -6.4650,
+  maxLat: -6.4430,
   minLng: 110.6850,
   maxLng: 110.7450,
 };
 
 export const BONDO_BOUNDS_LEAFLET = [
   [-6.5150, 110.6850],
-  [-6.4650, 110.7450],
+  [-6.4430, 110.7450],
 ];
 
 /**
